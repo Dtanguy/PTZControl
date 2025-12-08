@@ -42,27 +42,59 @@
       <div class="main-grid">
         <!-- Camera Stream -->
         <div class="section video-section">
-          <h2 class="section-title">Camera Feed</h2>
+          <div class="video-header">
+            <h2 class="section-title">Camera Feed</h2>
+            <div class="stream-controls">
+              <button 
+                v-if="!streamingStatus.streaming"
+                @click="startStreaming" 
+                class="btn-success stream-btn"
+              >
+                [▶ START STREAM]
+              </button>
+              <button 
+                v-else
+                @click="stopStreaming" 
+                class="btn-danger stream-btn"
+              >
+                [■ STOP STREAM]
+              </button>
+            </div>
+          </div>
           <div class="video-placeholder">
-            <div class="video-overlay">
+            <!-- Video Stream -->
+            <img 
+              v-if="streamingStatus.streaming && streamingStatus.url"
+              :src="streamingStatus.url"
+              class="video-stream"
+              alt="Camera Stream"
+              @error="handleStreamError"
+            />
+            
+            <!-- Overlay when not streaming -->
+            <div class="video-overlay" v-if="!streamingStatus.streaming">
               <div class="crosshair"></div>
-              <div class="video-info">
-                <div class="video-status">
-                  <span class="status-indicator" :class="wsStatus === 'connected' && cameraStatus.cameras > 0 ? 'active' : ''"></span>
-                  <span>{{ wsStatus === 'connected' && cameraStatus.cameras > 0 ? 'STREAMING' : 'NO SIGNAL' }}</span>
-                </div>
-                <div class="video-details">
-                  <span>CAM {{ cameraStatus.current !== undefined ? cameraStatus.current : '-' }}</span>
-                  <span>ZOOM: {{ zoomLevel || '-' }}</span>
-                </div>
-              </div>
               <div class="video-grid"></div>
             </div>
-            <div class="no-signal">
+            
+            <!-- Video Info Overlay -->
+            <div class="video-info">
+              <div class="video-status">
+                <span class="status-indicator" :class="streamingStatus.streaming ? 'active' : ''"></span>
+                <span>{{ streamingStatus.streaming ? 'STREAMING' : 'NO SIGNAL' }}</span>
+              </div>
+              <div class="video-details">
+                <span>CAM {{ cameraStatus.current !== undefined ? cameraStatus.current : '-' }}</span>
+                <span>ZOOM: {{ zoomLevel || '-' }}</span>
+              </div>
+            </div>
+            
+            <!-- No Signal Message -->
+            <div class="no-signal" v-if="!streamingStatus.streaming">
               <div class="signal-icon">📹</div>
               <div>AWAITING VIDEO STREAM</div>
               <div style="font-size: 0.7rem; opacity: 0.5; margin-top: 5px;">
-                Connect camera via RTSP/HTTP stream
+                Click START STREAM to begin
               </div>
             </div>
           </div>
@@ -183,6 +215,7 @@ const ws = ref(null)
 const cameraStatus = ref({})
 const zoomLevel = ref(null)
 const saveMode = ref(false)
+const streamingStatus = ref({ streaming: false, url: '' })
 
 // WebSocket Functions
 function connect() {
@@ -261,6 +294,15 @@ function handleResponse(response) {
         zoomLevel.value = response.data.zoom
         console.log('[DATA] Zoom level:', response.data.zoom)
       }
+      
+      // Handle streaming status
+      if (response.data.streaming !== undefined) {
+        streamingStatus.value = {
+          streaming: response.data.streaming,
+          url: response.data.url || ''
+        }
+        console.log('[DATA] Streaming:', response.data.streaming, 'URL:', response.data.url)
+      }
     }
   } else {
     console.error('[ERROR]', response.message || 'Command failed')
@@ -271,6 +313,25 @@ function handleResponse(response) {
 function selectCamera(index) {
   sendCommand('select', { index })
   console.log('[SYSTEM] Selected camera:', index)
+}
+
+// Streaming Controls
+function startStreaming() {
+  sendCommand('stream_start', { port: 8080 })
+  console.log('[STREAM] Starting MJPEG stream...')
+}
+
+function stopStreaming() {
+  sendCommand('stream_stop')
+  console.log('[STREAM] Stopping stream...')
+}
+
+function getStreamStatus() {
+  sendCommand('stream_status')
+}
+
+function handleStreamError() {
+  console.error('[STREAM] Failed to load video stream')
 }
 
 // PTZ Controls

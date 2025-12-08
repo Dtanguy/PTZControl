@@ -99,3 +99,4 @@ private:
     // GDI+ token
     ULONG_PTR m_gdiplusToken;
 };
+

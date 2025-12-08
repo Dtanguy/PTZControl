@@ -587,3 +587,4 @@ void MJPEGStreamer::HandleClient(SOCKET clientSocket)
     closesocket(clientSocket);
     std::cout << "[MJPEG] Client disconnected" << std::endl;
 }
+

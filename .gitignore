@@ -1,15 +1,43 @@
+# Visual Studio build artifacts
+x64/
+Debug/
+Release/
+*.obj
+*.exe
+*.pdb
+*.iobj
+*.ipdb
+*.tlog
+*.log
+*.recipe
+*.lastbuildstate
+*.FileListAbsolute.txt
+
+# Visual Studio directories
+.vs/
+ipch/
+
+# Visual Studio user files
+*.vcxproj.user
+*.vcxproj.filters
+*.aps
+
+# Node.js (web-ui)
+node_modules/
+dist/
+.cache/
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Backup files
+*.bak
+*.docx
+
+# Old PTZControl paths (legacy)
 PTZControl/.vs
 PTZControl/Release/
 PTZControl/Debug/
 PTZControl/Save/
 PTZControl/x64/
-PTZControl/PTZControl.vcxproj.filters
-PTZControl/PTZControl.vcxproj.user
-PTZControl/PTZControlDEU.docx
-PTZControl/PTZControl.exe
-PTZControl/PTZControl.aps
-*.docx
-*.bak
-/PTZControl/PTZControl/Release
-/PTZControl/PTZControl/x64
-/PTZControl/PTZControl/Debug

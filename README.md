@@ -107,6 +107,24 @@ Connect to `ws://localhost:8765` and send JSON commands:
 }}
 ```
 
+### Streaming
+
+```json
+// Start MJPEG stream (default port 8080)
+{"command": "stream_start"}
+
+// Start stream on custom port
+{"command": "stream_start", "params": {"port": 8081}}
+
+// Stop stream
+{"command": "stream_stop"}
+
+// Get stream status
+{"command": "stream_status"}
+```
+
+The MJPEG stream is accessible at `http://localhost:8080/stream.mjpeg` (or your custom port).
+
 ## Response Format
 
 All commands return JSON:

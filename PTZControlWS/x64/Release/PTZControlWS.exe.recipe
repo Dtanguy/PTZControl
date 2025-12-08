@@ -2,7 +2,7 @@
 <Project>
   <ProjectOutputs>
     <ProjectOutput>
-      <FullPath>C:\Users\Pyro\Downloads\PTZControl-main\PTZControlWS\x64\Release\PTZControlWS.exe</FullPath>
+      <FullPath>C:\Users\Pyro\Documents\GitHub\PTZControl\PTZControlWS\x64\Release\PTZControlWS.exe</FullPath>
     </ProjectOutput>
   </ProjectOutputs>
   <ContentFiles />

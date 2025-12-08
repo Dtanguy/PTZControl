@@ -159,11 +159,76 @@ body {
 .stream-controls {
   display: flex;
   gap: 8px;
+  align-items: center;
 }
 
 .stream-btn {
   padding: 8px 16px;
   font-size: 0.8rem;
+}
+
+.stream-port-input {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.port-label {
+  font-size: 0.75rem;
+  color: #888;
+  text-transform: uppercase;
+}
+
+.port-input {
+  width: 70px;
+  min-width: 70px;
+  padding: 6px 8px;
+  font-size: 0.8rem;
+  text-align: center;
+}
+
+.stream-url {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 15px;
+  background: #0a0e27;
+  border-top: 1px solid #1e293b;
+  font-size: 0.8rem;
+}
+
+.url-label {
+  color: #888;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.url-value {
+  flex: 1;
+  color: #00ff00;
+  background: #161b22;
+  padding: 6px 10px;
+  border: 1px solid #1e293b;
+  font-family: 'Consolas', monospace;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.copy-btn {
+  padding: 6px 10px;
+  font-size: 1rem;
+  background: #161b22;
+  border: 1px solid #555;
+  color: #888;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.copy-btn:hover {
+  background: rgba(0, 217, 255, 0.1);
+  border-color: #00d9ff;
+  color: #00d9ff;
 }
 
 .section-title {

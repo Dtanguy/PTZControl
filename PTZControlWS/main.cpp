@@ -489,6 +489,10 @@ int main(int argc, char* argv[])
     std::cout << "  {\"command\": \"preset\", \"params\": {\"number\": 0, \"save\": true}} - Save preset" << std::endl;
     std::cout << "  {\"command\": \"stop\"}                          - Stop pan/tilt movement" << std::endl;
     std::cout << "  {\"command\": \"status\"}                        - Get current status" << std::endl;
+    std::cout << "  {\"command\": \"stream_start\"}                  - Start MJPEG stream (port 8080)" << std::endl;
+    std::cout << "  {\"command\": \"stream_start\", \"params\": {\"port\": 8081}} - Start on custom port" << std::endl;
+    std::cout << "  {\"command\": \"stream_stop\"}                   - Stop MJPEG stream" << std::endl;
+    std::cout << "  {\"command\": \"stream_status\"}                 - Get streaming status" << std::endl;
     std::cout << std::endl;
     
     // Main loop

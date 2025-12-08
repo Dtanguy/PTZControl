@@ -45,6 +45,16 @@
           <div class="video-header">
             <h2 class="section-title">Camera Feed</h2>
             <div class="stream-controls">
+              <div class="stream-port-input" v-if="!streamingStatus.streaming">
+                <span class="port-label">Port:</span>
+                <input 
+                  type="number" 
+                  v-model.number="streamPort" 
+                  class="port-input"
+                  min="1024"
+                  max="65535"
+                />
+              </div>
               <button 
                 v-if="!streamingStatus.streaming"
                 @click="startStreaming" 
@@ -60,6 +70,11 @@
                 [■ STOP STREAM]
               </button>
             </div>
+          </div>
+          <div class="stream-url" v-if="streamingStatus.streaming && streamingStatus.url">
+            <span class="url-label">Stream URL:</span>
+            <code class="url-value">{{ streamingStatus.url }}</code>
+            <button @click="copyStreamUrl" class="copy-btn" title="Copy URL">📋</button>
           </div>
           <div class="video-placeholder">
             <!-- Video Stream -->
@@ -216,6 +231,7 @@ const cameraStatus = ref({})
 const zoomLevel = ref(null)
 const saveMode = ref(false)
 const streamingStatus = ref({ streaming: false, url: '' })
+const streamPort = ref(8080)
 
 // WebSocket Functions
 function connect() {
@@ -233,6 +249,7 @@ function connect() {
     // Just get status - don't auto-connect if cameras are already connected
     setTimeout(() => {
       sendCommand('status')
+      sendCommand('stream_status')
     }, 300)
   }
   
@@ -317,8 +334,8 @@ function selectCamera(index) {
 
 // Streaming Controls
 function startStreaming() {
-  sendCommand('stream_start', { port: 8080 })
-  console.log('[STREAM] Starting MJPEG stream...')
+  sendCommand('stream_start', { port: streamPort.value })
+  console.log('[STREAM] Starting MJPEG stream on port', streamPort.value)
 }
 
 function stopStreaming() {
@@ -332,6 +349,13 @@ function getStreamStatus() {
 
 function handleStreamError() {
   console.error('[STREAM] Failed to load video stream')
+}
+
+function copyStreamUrl() {
+  if (streamingStatus.value.url) {
+    navigator.clipboard.writeText(streamingStatus.value.url)
+    console.log('[STREAM] URL copied to clipboard')
+  }
 }
 
 // PTZ Controls

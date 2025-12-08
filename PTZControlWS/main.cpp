@@ -12,6 +12,7 @@
 
 #include "CameraController.h"
 #include "WebSocketServer.h"
+#include "MJPEGStreamer.h"
 #include "json.hpp"
 
 // Global state
@@ -20,6 +21,7 @@ static std::vector<CameraController> g_cameras;
 static int g_currentCamera = 0;
 static std::mutex g_cameraMutex;
 static volatile bool g_running = true;
+static MJPEGStreamer g_streamer;
 
 // Supported camera name patterns
 static const wchar_t* g_supportedCameras[] = {
@@ -281,6 +283,51 @@ JSON HandleSettings(const JSON& params)
     return CreateResponse(true, "Settings updated", data);
 }
 
+JSON HandleStreaming(const std::string& command, const JSON& params)
+{
+    if (command == "stream_start")
+    {
+        if (g_streamer.IsStreaming())
+        {
+            JSON data = json_object();
+            data["streaming"] = true;
+            data["url"] = g_streamer.GetStreamUrl();
+            return CreateResponse(true, "Stream already running", data);
+        }
+
+        int port = params.get_int("port", 8080);
+        int cameraIndex = g_currentCamera;
+        
+        if (g_streamer.Start(cameraIndex, port))
+        {
+            JSON data = json_object();
+            data["streaming"] = true;
+            data["url"] = g_streamer.GetStreamUrl();
+            return CreateResponse(true, "Streaming started", data);
+        }
+        
+        return CreateResponse(false, "Failed to start streaming");
+    }
+    else if (command == "stream_stop")
+    {
+        g_streamer.Stop();
+        
+        JSON data = json_object();
+        data["streaming"] = false;
+        data["url"] = "";
+        return CreateResponse(true, "Streaming stopped", data);
+    }
+    else if (command == "stream_status")
+    {
+        JSON data = json_object();
+        data["streaming"] = g_streamer.IsStreaming();
+        data["url"] = g_streamer.IsStreaming() ? g_streamer.GetStreamUrl() : "";
+        return CreateResponse(true, "", data);
+    }
+    
+    return CreateResponse(false, "Unknown streaming command");
+}
+
 std::string HandleMessage(const std::string& message)
 {
     try
@@ -305,6 +352,8 @@ std::string HandleMessage(const std::string& message)
             response = HandlePTZ(command, params);
         else if (command == "settings")
             response = HandleSettings(params);
+        else if (command == "stream_start" || command == "stream_stop" || command == "stream_status")
+            response = HandleStreaming(command, params);
         else if (command == "status")
         {
             JSON data = json_object();
@@ -440,6 +489,10 @@ int main(int argc, char* argv[])
     std::cout << "  {\"command\": \"preset\", \"params\": {\"number\": 0, \"save\": true}} - Save preset" << std::endl;
     std::cout << "  {\"command\": \"stop\"}                          - Stop pan/tilt movement" << std::endl;
     std::cout << "  {\"command\": \"status\"}                        - Get current status" << std::endl;
+    std::cout << "  {\"command\": \"stream_start\"}                  - Start MJPEG stream (port 8080)" << std::endl;
+    std::cout << "  {\"command\": \"stream_start\", \"params\": {\"port\": 8081}} - Start on custom port" << std::endl;
+    std::cout << "  {\"command\": \"stream_stop\"}                   - Stop MJPEG stream" << std::endl;
+    std::cout << "  {\"command\": \"stream_status\"}                 - Get streaming status" << std::endl;
     std::cout << std::endl;
     
     // Main loop
@@ -450,6 +503,7 @@ int main(int argc, char* argv[])
     
     // Cleanup
     g_server.Stop();
+    g_streamer.Stop();
     
     {
         std::lock_guard<std::mutex> lock(g_cameraMutex);

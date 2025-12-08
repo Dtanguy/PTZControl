@@ -1,16 +1,21 @@
 # PTZControlWS
 
 WebSocket-based PTZ Camera Controller for Logitech cameras.
+This project is a fork of [xMRi/PTZControl](https://github.com/xMRi/PTZControl), reimagined as a headless WebSocket server with a web interface. Thanks to xMRi for the original PTZ control implementation and Logitech camera interface work.
 
-## Overview
+## Web UI
 
-Headless console application that controls Logitech PTZ cameras via WebSocket. No GUI - control your cameras from any WebSocket client (web app, Node.js, Python, etc.).
+A Vue 3-based web interface is included in `web-ui/` for easy camera control via browser. Features live MJPEG streaming, PTZ controls, zoom, and preset management.
 
-### Supported Cameras
-- Logitech PTZ Pro / PTZ Pro 2
-- Logitech Rally
-- Logitech Group Camera
-- ConferenceCam CC3000e
+![Web UI Screenshot](screen.png)
+
+```bash
+cd web-ui
+npm install
+npm run dev
+```
+
+The UI connects to `ws://localhost:8765` and provides an intuitive interface for all camera functions.
 
 ## Building
 
@@ -107,6 +112,24 @@ Connect to `ws://localhost:8765` and send JSON commands:
 }}
 ```
 
+### Streaming
+
+```json
+// Start MJPEG stream (default port 8080)
+{"command": "stream_start"}
+
+// Start stream on custom port
+{"command": "stream_start", "params": {"port": 8081}}
+
+// Stop stream
+{"command": "stream_stop"}
+
+// Get stream status
+{"command": "stream_status"}
+```
+
+The MJPEG stream is accessible at `http://localhost:8080/stream.mjpeg` (or your custom port).
+
 ## Response Format
 
 All commands return JSON:
@@ -119,41 +142,10 @@ All commands return JSON:
 }
 ```
 
-## Example: Browser Console
-
-```javascript
-const ws = new WebSocket('ws://localhost:8765');
-ws.onmessage = (e) => console.log(JSON.parse(e.data));
-ws.onopen = () => {
-  // List cameras
-  ws.send(JSON.stringify({command: 'list'}));
-  
-  // Pan right
-  ws.send(JSON.stringify({command: 'pan', params: {direction: 1}}));
-};
-```
-
-## Example: Python
-
-```python
-import asyncio
-import websockets
-import json
-
-async def control_camera():
-    async with websockets.connect('ws://localhost:8765') as ws:
-        # List cameras
-        await ws.send(json.dumps({'command': 'list'}))
-        print(await ws.recv())
-        
-        # Go home
-        await ws.send(json.dumps({'command': 'home'}))
-        print(await ws.recv())
-
-asyncio.run(control_camera())
-```
-
 ## License
 
 MIT License - See LICENSE file
 
+---
+
+*Note: This README was generated with AI assistance.*

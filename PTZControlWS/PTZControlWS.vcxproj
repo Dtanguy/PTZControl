@@ -161,12 +161,14 @@
   <ItemGroup>
     <ClInclude Include="CameraController.h" />
     <ClInclude Include="ExtensionUnitDefines.h" />
+    <ClInclude Include="MJPEGStreamer.h" />
     <ClInclude Include="WebSocketServer.h" />
     <ClInclude Include="json.hpp" />
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="CameraController.cpp" />
     <ClCompile Include="main.cpp" />
+    <ClCompile Include="MJPEGStreamer.cpp" />
     <ClCompile Include="WebSocketServer.cpp" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />

@@ -1,17 +1,17 @@
 #include "MJPEGStreamer.h"
-#include <winsock2.h>
-#include <ws2tcpip.h>
 #include <iostream>
 #include <sstream>
 #include <gdiplus.h>
+#include <atlbase.h>
 
 #pragma comment(lib, "gdiplus.lib")
-#pragma comment(lib, "ws2_32.lib")
 
 using namespace Gdiplus;
 
+// GUIDs are in strmiids.lib
+
 // GDI+ encoder helper
-int GetEncoderClsid(const WCHAR* format, CLSID* pClsid)
+static int GetEncoderClsid(const WCHAR* format, CLSID* pClsid)
 {
     UINT num = 0;
     UINT size = 0;
@@ -45,6 +45,12 @@ MJPEGStreamer::MJPEGStreamer()
     , m_pCapture(nullptr)
     , m_pControl(nullptr)
     , m_pSourceFilter(nullptr)
+    , m_pGrabberFilter(nullptr)
+    , m_pNullRenderer(nullptr)
+    , m_pGrabber(nullptr)
+    , m_frameWidth(0)
+    , m_frameHeight(0)
+    , m_gdiplusToken(0)
 {
 }
 
@@ -53,19 +59,375 @@ MJPEGStreamer::~MJPEGStreamer()
     Stop();
 }
 
+// IUnknown implementation
+STDMETHODIMP MJPEGStreamer::QueryInterface(REFIID riid, void **ppv)
+{
+    if (riid == IID_ISampleGrabberCB || riid == IID_IUnknown)
+    {
+        *ppv = static_cast<ISampleGrabberCB*>(this);
+        return S_OK;
+    }
+    *ppv = nullptr;
+    return E_NOINTERFACE;
+}
+
+STDMETHODIMP_(ULONG) MJPEGStreamer::AddRef() { return 1; }
+STDMETHODIMP_(ULONG) MJPEGStreamer::Release() { return 1; }
+
+// ISampleGrabberCB implementation
+STDMETHODIMP MJPEGStreamer::SampleCB(double SampleTime, IMediaSample *pSample)
+{
+    return S_OK;
+}
+
+STDMETHODIMP MJPEGStreamer::BufferCB(double SampleTime, BYTE *pBuffer, long BufferLen)
+{
+    if (!m_running || !pBuffer || BufferLen <= 0)
+        return S_OK;
+
+    // Encode to JPEG
+    std::vector<BYTE> jpegData = EncodeFrameToJPEG(pBuffer, m_frameWidth, m_frameHeight);
+    
+    if (!jpegData.empty())
+    {
+        std::lock_guard<std::mutex> lock(m_frameMutex);
+        m_latestFrame = std::move(jpegData);
+    }
+
+    return S_OK;
+}
+
+std::vector<BYTE> MJPEGStreamer::EncodeFrameToJPEG(BYTE* pBuffer, long width, long height)
+{
+    std::vector<BYTE> result;
+    
+    if (!pBuffer || width <= 0 || height <= 0)
+        return result;
+
+    // Create bitmap from BGR buffer (DirectShow provides BGR24)
+    // Note: DirectShow gives us bottom-up image, we need to flip it
+    Bitmap bitmap(width, height, PixelFormat24bppRGB);
+    
+    BitmapData bmpData;
+    Rect rect(0, 0, width, height);
+    
+    if (bitmap.LockBits(&rect, ImageLockModeWrite, PixelFormat24bppRGB, &bmpData) == Ok)
+    {
+        // Copy and flip the image vertically
+        BYTE* dest = (BYTE*)bmpData.Scan0;
+        int stride = bmpData.Stride;
+        int srcStride = width * 3;
+        
+        for (int y = 0; y < height; y++)
+        {
+            // Copy from bottom to top (flip)
+            memcpy(dest + y * stride, pBuffer + (height - 1 - y) * srcStride, srcStride);
+        }
+        
+        bitmap.UnlockBits(&bmpData);
+    }
+
+    // Encode to JPEG
+    CLSID jpegClsid;
+    if (GetEncoderClsid(L"image/jpeg", &jpegClsid) < 0)
+        return result;
+
+    // Set JPEG quality
+    EncoderParameters encoderParams;
+    encoderParams.Count = 1;
+    encoderParams.Parameter[0].Guid = EncoderQuality;
+    encoderParams.Parameter[0].Type = EncoderParameterValueTypeLong;
+    encoderParams.Parameter[0].NumberOfValues = 1;
+    ULONG quality = 80;
+    encoderParams.Parameter[0].Value = &quality;
+
+    IStream* pStream = nullptr;
+    if (SUCCEEDED(CreateStreamOnHGlobal(NULL, TRUE, &pStream)))
+    {
+        if (bitmap.Save(pStream, &jpegClsid, &encoderParams) == Ok)
+        {
+            STATSTG stats;
+            if (SUCCEEDED(pStream->Stat(&stats, STATFLAG_DEFAULT)))
+            {
+                ULONG size = (ULONG)stats.cbSize.QuadPart;
+                result.resize(size);
+                
+                LARGE_INTEGER li = {};
+                pStream->Seek(li, STREAM_SEEK_SET, NULL);
+                ULONG bytesRead = 0;
+                pStream->Read(result.data(), size, &bytesRead);
+            }
+        }
+        pStream->Release();
+    }
+
+    return result;
+}
+
+bool MJPEGStreamer::InitializeCapture(int cameraIndex)
+{
+    HRESULT hr;
+
+    // Create filter graph
+    hr = CoCreateInstance(CLSID_FilterGraph, NULL, CLSCTX_INPROC_SERVER,
+                          IID_IGraphBuilder, (void**)&m_pGraph);
+    if (FAILED(hr))
+    {
+        std::cerr << "[MJPEG] Failed to create filter graph" << std::endl;
+        return false;
+    }
+
+    // Create capture graph builder
+    hr = CoCreateInstance(CLSID_CaptureGraphBuilder2, NULL, CLSCTX_INPROC_SERVER,
+                          IID_ICaptureGraphBuilder2, (void**)&m_pCapture);
+    if (FAILED(hr))
+    {
+        std::cerr << "[MJPEG] Failed to create capture graph builder" << std::endl;
+        return false;
+    }
+
+    hr = m_pCapture->SetFiltergraph(m_pGraph);
+    if (FAILED(hr))
+    {
+        std::cerr << "[MJPEG] Failed to set filter graph" << std::endl;
+        return false;
+    }
+
+    // Enumerate video devices
+    CComPtr<ICreateDevEnum> pDevEnum;
+    hr = CoCreateInstance(CLSID_SystemDeviceEnum, NULL, CLSCTX_INPROC_SERVER,
+                          IID_ICreateDevEnum, (void**)&pDevEnum);
+    if (FAILED(hr))
+    {
+        std::cerr << "[MJPEG] Failed to create device enumerator" << std::endl;
+        return false;
+    }
+
+    CComPtr<IEnumMoniker> pEnum;
+    hr = pDevEnum->CreateClassEnumerator(CLSID_VideoInputDeviceCategory, &pEnum, 0);
+    if (hr != S_OK)
+    {
+        std::cerr << "[MJPEG] No video devices found" << std::endl;
+        return false;
+    }
+
+    // Find the camera by index
+    CComPtr<IMoniker> pMoniker;
+    int currentIndex = 0;
+    while (pEnum->Next(1, &pMoniker, NULL) == S_OK)
+    {
+        if (currentIndex == cameraIndex)
+        {
+            hr = pMoniker->BindToObject(NULL, NULL, IID_IBaseFilter, (void**)&m_pSourceFilter);
+            if (SUCCEEDED(hr))
+            {
+                // Get camera name for logging
+                CComPtr<IPropertyBag> pPropBag;
+                if (SUCCEEDED(pMoniker->BindToStorage(0, 0, IID_IPropertyBag, (void**)&pPropBag)))
+                {
+                    VARIANT varName;
+                    VariantInit(&varName);
+                    if (SUCCEEDED(pPropBag->Read(L"FriendlyName", &varName, 0)))
+                    {
+                        std::wcout << L"[MJPEG] Using camera: " << varName.bstrVal << std::endl;
+                        VariantClear(&varName);
+                    }
+                }
+                break;
+            }
+        }
+        currentIndex++;
+        pMoniker.Release();
+    }
+
+    if (!m_pSourceFilter)
+    {
+        std::cerr << "[MJPEG] Camera index " << cameraIndex << " not found" << std::endl;
+        return false;
+    }
+
+    // Add source filter to graph
+    hr = m_pGraph->AddFilter(m_pSourceFilter, L"Video Capture");
+    if (FAILED(hr))
+    {
+        std::cerr << "[MJPEG] Failed to add source filter" << std::endl;
+        return false;
+    }
+
+    // Create Sample Grabber
+    hr = CoCreateInstance(CLSID_SampleGrabber, NULL, CLSCTX_INPROC_SERVER,
+                          IID_IBaseFilter, (void**)&m_pGrabberFilter);
+    if (FAILED(hr))
+    {
+        std::cerr << "[MJPEG] Failed to create sample grabber" << std::endl;
+        return false;
+    }
+
+    hr = m_pGraph->AddFilter(m_pGrabberFilter, L"Sample Grabber");
+    if (FAILED(hr))
+    {
+        std::cerr << "[MJPEG] Failed to add sample grabber" << std::endl;
+        return false;
+    }
+
+    // Get ISampleGrabber interface
+    hr = m_pGrabberFilter->QueryInterface(IID_ISampleGrabber, (void**)&m_pGrabber);
+    if (FAILED(hr))
+    {
+        std::cerr << "[MJPEG] Failed to get ISampleGrabber" << std::endl;
+        return false;
+    }
+
+    // Set media type for grabber (RGB24)
+    AM_MEDIA_TYPE mt = {};
+    mt.majortype = MEDIATYPE_Video;
+    mt.subtype = MEDIASUBTYPE_RGB24;
+    hr = m_pGrabber->SetMediaType(&mt);
+    if (FAILED(hr))
+    {
+        std::cerr << "[MJPEG] Failed to set media type" << std::endl;
+        return false;
+    }
+
+    // Create Null Renderer
+    hr = CoCreateInstance(CLSID_NullRenderer, NULL, CLSCTX_INPROC_SERVER,
+                          IID_IBaseFilter, (void**)&m_pNullRenderer);
+    if (FAILED(hr))
+    {
+        std::cerr << "[MJPEG] Failed to create null renderer" << std::endl;
+        return false;
+    }
+
+    hr = m_pGraph->AddFilter(m_pNullRenderer, L"Null Renderer");
+    if (FAILED(hr))
+    {
+        std::cerr << "[MJPEG] Failed to add null renderer" << std::endl;
+        return false;
+    }
+
+    // Connect: Source -> Grabber -> Null
+    hr = m_pCapture->RenderStream(&PIN_CATEGORY_CAPTURE, &MEDIATYPE_Video,
+                                   m_pSourceFilter, m_pGrabberFilter, m_pNullRenderer);
+    if (FAILED(hr))
+    {
+        std::cerr << "[MJPEG] Failed to render stream (hr=0x" << std::hex << hr << ")" << std::endl;
+        return false;
+    }
+
+    // Get the actual media type to know frame dimensions
+    AM_MEDIA_TYPE connectedMt;
+    hr = m_pGrabber->GetConnectedMediaType(&connectedMt);
+    if (SUCCEEDED(hr))
+    {
+        if (connectedMt.formattype == FORMAT_VideoInfo && connectedMt.pbFormat)
+        {
+            VIDEOINFOHEADER* pVih = (VIDEOINFOHEADER*)connectedMt.pbFormat;
+            m_frameWidth = pVih->bmiHeader.biWidth;
+            m_frameHeight = abs(pVih->bmiHeader.biHeight);
+            std::cout << "[MJPEG] Frame size: " << m_frameWidth << "x" << m_frameHeight << std::endl;
+        }
+        if (connectedMt.pbFormat)
+            CoTaskMemFree(connectedMt.pbFormat);
+    }
+
+    // Set callback
+    hr = m_pGrabber->SetCallback(this, 1); // 1 = BufferCB
+    if (FAILED(hr))
+    {
+        std::cerr << "[MJPEG] Failed to set callback" << std::endl;
+        return false;
+    }
+
+    // Get media control
+    hr = m_pGraph->QueryInterface(IID_IMediaControl, (void**)&m_pControl);
+    if (FAILED(hr))
+    {
+        std::cerr << "[MJPEG] Failed to get media control" << std::endl;
+        return false;
+    }
+
+    // Start capture
+    hr = m_pControl->Run();
+    if (FAILED(hr))
+    {
+        std::cerr << "[MJPEG] Failed to start capture" << std::endl;
+        return false;
+    }
+
+    std::cout << "[MJPEG] Camera capture initialized" << std::endl;
+    return true;
+}
+
+void MJPEGStreamer::ReleaseCapture()
+{
+    if (m_pControl)
+    {
+        m_pControl->Stop();
+        m_pControl->Release();
+        m_pControl = nullptr;
+    }
+
+    if (m_pGrabber)
+    {
+        m_pGrabber->SetCallback(nullptr, 0);
+        m_pGrabber->Release();
+        m_pGrabber = nullptr;
+    }
+
+    if (m_pNullRenderer)
+    {
+        m_pNullRenderer->Release();
+        m_pNullRenderer = nullptr;
+    }
+
+    if (m_pGrabberFilter)
+    {
+        m_pGrabberFilter->Release();
+        m_pGrabberFilter = nullptr;
+    }
+
+    if (m_pSourceFilter)
+    {
+        m_pSourceFilter->Release();
+        m_pSourceFilter = nullptr;
+    }
+
+    if (m_pCapture)
+    {
+        m_pCapture->Release();
+        m_pCapture = nullptr;
+    }
+
+    if (m_pGraph)
+    {
+        m_pGraph->Release();
+        m_pGraph = nullptr;
+    }
+}
+
 bool MJPEGStreamer::Start(int cameraIndex, int port)
 {
     if (m_streaming) return false;
 
     m_port = port;
     m_cameraIndex = cameraIndex;
+
+    // Initialize GDI+
+    GdiplusStartupInput gdiplusStartupInput;
+    GdiplusStartup(&m_gdiplusToken, &gdiplusStartupInput, NULL);
+
+    // Initialize camera capture
+    if (!InitializeCapture(cameraIndex))
+    {
+        std::cerr << "[MJPEG] Failed to initialize camera capture" << std::endl;
+        GdiplusShutdown(m_gdiplusToken);
+        return false;
+    }
+
     m_running = true;
 
     // Start HTTP server thread
     m_serverThread = std::thread(&MJPEGStreamer::HttpServerThread, this);
-    
-    // Start capture thread
-    m_captureThread = std::thread(&MJPEGStreamer::CaptureThread, this);
 
     m_streaming = true;
     std::cout << "[MJPEG] Streaming started on port " << m_port << std::endl;
@@ -87,21 +449,14 @@ void MJPEGStreamer::Stop()
 
     if (m_serverThread.joinable())
         m_serverThread.join();
-    
-    if (m_captureThread.joinable())
-        m_captureThread.join();
 
-    // Release DirectShow
-    if (m_pControl) m_pControl->Stop();
-    if (m_pControl) m_pControl->Release();
-    if (m_pSourceFilter) m_pSourceFilter->Release();
-    if (m_pCapture) m_pCapture->Release();
-    if (m_pGraph) m_pGraph->Release();
+    ReleaseCapture();
 
-    m_pControl = nullptr;
-    m_pSourceFilter = nullptr;
-    m_pCapture = nullptr;
-    m_pGraph = nullptr;
+    if (m_gdiplusToken)
+    {
+        GdiplusShutdown(m_gdiplusToken);
+        m_gdiplusToken = 0;
+    }
 
     std::cout << "[MJPEG] Streaming stopped" << std::endl;
 }
@@ -191,6 +546,7 @@ void MJPEGStreamer::HandleClient(SOCKET clientSocket)
         "Content-Type: multipart/x-mixed-replace; boundary=frame\r\n"
         "Cache-Control: no-cache\r\n"
         "Connection: close\r\n"
+        "Access-Control-Allow-Origin: *\r\n"
         "\r\n";
 
     send(clientSocket, header.c_str(), (int)header.length(), 0);
@@ -203,7 +559,7 @@ void MJPEGStreamer::HandleClient(SOCKET clientSocket)
             std::lock_guard<std::mutex> lock(m_frameMutex);
             if (m_latestFrame.empty())
             {
-                Sleep(33); // ~30 FPS
+                Sleep(16); // ~60 FPS max
                 continue;
             }
             frame = m_latestFrame;
@@ -231,89 +587,3 @@ void MJPEGStreamer::HandleClient(SOCKET clientSocket)
     closesocket(clientSocket);
     std::cout << "[MJPEG] Client disconnected" << std::endl;
 }
-
-void MJPEGStreamer::CaptureThread()
-{
-    // Initialize GDI+
-    GdiplusStartupInput gdiplusStartupInput;
-    ULONG_PTR gdiplusToken;
-    GdiplusStartup(&gdiplusToken, &gdiplusStartupInput, NULL);
-
-    std::cout << "[MJPEG] Capture thread started" << std::endl;
-
-    // Simple fallback: Generate test pattern
-    // In production, you'd capture from DirectShow camera
-    const int width = 640;
-    const int height = 480;
-
-    while (m_running)
-    {
-        // Create a test pattern bitmap
-        Bitmap bitmap(width, height, PixelFormat24bppRGB);
-        Graphics graphics(&bitmap);
-        
-        // Draw test pattern
-        static int frame = 0;
-        SolidBrush bgBrush(Color(20, 20, 40));
-        graphics.FillRectangle(&bgBrush, 0, 0, width, height);
-        
-        // Draw grid
-        Pen gridPen(Color(0, 255, 0), 1);
-        for (int x = 0; x < width; x += 50)
-            graphics.DrawLine(&gridPen, x, 0, x, height);
-        for (int y = 0; y < height; y += 50)
-            graphics.DrawLine(&gridPen, 0, y, width, y);
-        
-        // Draw crosshair
-        Pen crosshairPen(Color(255, 0, 64), 2);
-        graphics.DrawLine(&crosshairPen, width/2 - 30, height/2, width/2 + 30, height/2);
-        graphics.DrawLine(&crosshairPen, width/2, height/2 - 30, width/2, height/2 + 30);
-        graphics.DrawEllipse(&crosshairPen, width/2 - 40, height/2 - 40, 80, 80);
-        
-        // Draw text
-        Font font(L"Consolas", 16);
-        SolidBrush textBrush(Color(0, 255, 0));
-        std::wstring text = L"PTZ CAMERA STREAM\nFrame: " + std::to_wstring(frame++);
-        graphics.DrawString(text.c_str(), -1, &font, PointF(20, 20), &textBrush);
-
-        // Encode to JPEG
-        CLSID jpegClsid;
-        GetEncoderClsid(L"image/jpeg", &jpegClsid);
-
-        IStream* pStream = nullptr;
-        CreateStreamOnHGlobal(NULL, TRUE, &pStream);
-        
-        if (pStream)
-        {
-            bitmap.Save(pStream, &jpegClsid, NULL);
-            
-            STATSTG stats;
-            pStream->Stat(&stats, STATFLAG_DEFAULT);
-            ULONG size = (ULONG)stats.cbSize.QuadPart;
-            
-            std::vector<BYTE> jpegData(size);
-            LARGE_INTEGER li{};
-            pStream->Seek(li, STREAM_SEEK_SET, NULL);
-            pStream->Read(jpegData.data(), size, NULL);
-            
-            {
-                std::lock_guard<std::mutex> lock(m_frameMutex);
-                m_latestFrame = jpegData;
-            }
-            
-            pStream->Release();
-        }
-
-        Sleep(33); // ~30 FPS
-    }
-
-    GdiplusShutdown(gdiplusToken);
-    std::cout << "[MJPEG] Capture thread stopped" << std::endl;
-}
-
-std::vector<BYTE> MJPEGStreamer::CaptureFrame()
-{
-    std::lock_guard<std::mutex> lock(m_frameMutex);
-    return m_latestFrame;
-}
-

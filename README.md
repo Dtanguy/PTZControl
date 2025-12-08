@@ -145,3 +145,7 @@ All commands return JSON:
 ## License
 
 MIT License - See LICENSE file
+
+---
+
+*Note: This README was generated with AI assistance.*

@@ -7,7 +7,7 @@ This project is a fork of [xMRi/PTZControl](https://github.com/xMRi/PTZControl),
 
 A Vue 3-based web interface is included in `web-ui/` for easy camera control via browser. Features live MJPEG streaming, PTZ controls, zoom, and preset management.
 
-![Web UI Screenshot](screen.png)
+![Web UI Screenshot](assets/screen.png)
 
 ```bash
 cd web-ui
@@ -26,6 +26,32 @@ MSBuild PTZControlWS\PTZControlWS.sln /p:Configuration=Release /p:Platform=x64
 ```
 
 Output: `PTZControlWS\x64\Release\PTZControlWS.exe`
+
+## Hardware Modification
+
+### USB-C Connector Mod
+
+For easier connectivity, i have replaced the original connector with a standard USB-C port. This involves unsoldering it and wiring a USB-C module directly to the camera board.
+
+**Original Pinout Reference:**
+
+<img src="assets/ptz-pro-2-cable-pinout.webp" width="600" alt="PTZ Pro 2 Cable Pinout">
+
+**Modification Process:**
+
+I used this USB-C module for the mod:
+
+<img src="assets/usbc.jpg" width="600" alt="USB-C module">
+
+**Amazon link:** https://amazon.fr/dp/B0DL5JJS5T?ref=fed_asin_title
+
+<img src="assets/soldering2.jpg" width="600" alt="Soldering step 2">
+
+<img src="assets/final.jpg" width="600" alt="Final result">
+
+### Power Requirements
+
+**Important:** The camera is designed for 12V operation. However, it functions at 5V USB power in my testing. **use at your own risk. While it works for my setup, running below spec voltage may affect longevity or functionality.**
 
 ## Usage
 

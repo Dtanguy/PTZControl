@@ -1,0 +1,16 @@
+# Optional: camera plugged into another machine that shares it over USB/IP.
+# Does nothing while the camera is plugged in locally.
+[Unit]
+Description=Attach the PTZ camera over USB/IP
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+EnvironmentFile=/etc/ptz-usbip.env
+ExecStartPre=/sbin/modprobe vhci_hcd
+ExecStart=/bin/sh -c 'while :; do lsusb -d 046d:085f >/dev/null || timeout 15 usbip attach -r "$USBIP_HOST" -b "$USBIP_BUSID"; sleep 15; done'
+Restart=always
+RestartSec=15
+
+[Install]
+WantedBy=multi-user.target

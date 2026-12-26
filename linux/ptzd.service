@@ -1,0 +1,15 @@
+[Unit]
+Description=Logitech PTZ camera server
+After=network.target
+
+[Service]
+ExecStart=/usr/bin/python3 /opt/ptzd/ptzd.py
+EnvironmentFile=/etc/ptzd.env
+DynamicUser=yes
+SupplementaryGroups=video
+ProtectHome=yes
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

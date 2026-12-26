@@ -45,7 +45,7 @@
           <div class="video-header">
             <h2 class="section-title">Camera Feed</h2>
             <div class="stream-controls">
-              <div class="stream-port-input" v-if="!streamingStatus.streaming">
+              <div class="stream-port-input" v-if="!sameOrigin && !streamingStatus.streaming">
                 <span class="port-label">Port:</span>
                 <input 
                   type="number" 
@@ -55,6 +55,9 @@
                   max="65535"
                 />
               </div>
+              <select v-if="streamingStatus.sizes.length" :value="streamingStatus.size" @change="setSize" class="port-input size-input">
+                <option v-for="size in streamingStatus.sizes" :key="size">{{ size }}</option>
+              </select>
               <button 
                 v-if="!streamingStatus.streaming"
                 @click="startStreaming" 
@@ -129,8 +132,8 @@
                 @mousedown="startTilt(1)" 
                 @mouseup="stopMovement" 
                 @mouseleave="stopMovement"
-                @touchstart="startTilt(1)" 
-                @touchend="stopMovement"
+                @touchstart.prevent="startTilt(1)" 
+                @touchend.prevent="stopMovement" @touchcancel="stopMovement"
                 class="ptz-btn"
               >
                 ▲
@@ -142,8 +145,8 @@
                 @mousedown="startPan(-1)" 
                 @mouseup="stopMovement" 
                 @mouseleave="stopMovement"
-                @touchstart="startPan(-1)" 
-                @touchend="stopMovement"
+                @touchstart.prevent="startPan(-1)" 
+                @touchend.prevent="stopMovement" @touchcancel="stopMovement"
                 class="ptz-btn"
               >
                 ◄
@@ -155,8 +158,8 @@
                 @mousedown="startPan(1)" 
                 @mouseup="stopMovement" 
                 @mouseleave="stopMovement"
-                @touchstart="startPan(1)" 
-                @touchend="stopMovement"
+                @touchstart.prevent="startPan(1)" 
+                @touchend.prevent="stopMovement" @touchcancel="stopMovement"
                 class="ptz-btn"
               >
                 ►
@@ -168,8 +171,8 @@
                 @mousedown="startTilt(-1)" 
                 @mouseup="stopMovement" 
                 @mouseleave="stopMovement"
-                @touchstart="startTilt(-1)" 
-                @touchend="stopMovement"
+                @touchstart.prevent="startTilt(-1)" 
+                @touchend.prevent="stopMovement" @touchcancel="stopMovement"
                 class="ptz-btn"
               >
                 ▼
@@ -189,6 +192,8 @@
                 [+] Zoom In
               </button>
             </div>
+            <input v-if="sameOrigin" type="range" min="100" max="1000" step="10"
+              :value="zoomLevel || 100" @input="setZoom" class="slider" aria-label="Zoom" />
           </div>
 
           <!-- Presets -->
@@ -214,6 +219,22 @@
               </button>
             </div>
           </div>
+
+          <!-- Image settings, as reported by the camera -->
+          <details class="section" v-if="controls.length">
+            <summary class="section-title">Image</summary>
+            <label v-for="c in controls" :key="c.id" class="control-row" :class="{ inactive: c.inactive }">
+              <span>{{ c.name }}</span>
+              <input v-if="c.type === 'bool'" type="checkbox" :checked="!!c.value"
+                @change="setControl(c, $event.target.checked ? 1 : 0)" />
+              <select v-else-if="c.type === 'menu'" :value="c.value" class="port-input size-input"
+                @change="setControl(c, $event.target.value)">
+                <option v-for="o in c.options" :key="o.value" :value="o.value">{{ o.label }}</option>
+              </select>
+              <input v-else type="range" class="slider" :min="c.min" :max="c.max" :step="c.step"
+                :value="c.value" :disabled="c.inactive" @change="setControl(c, $event.target.value)" />
+            </label>
+          </details>
         </div>
       </div>
     </div>
@@ -224,13 +245,20 @@
 import { ref, onMounted, onUnmounted } from 'vue'
 
 // State
-const wsUrl = ref('ws://localhost:8765')
+// Served by the Linux daemon: same origin. Vite dev server: local PTZControlWS.
+const sameOrigin = import.meta.env.PROD
+const wsUrl = ref(sameOrigin
+  ? `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`
+  : 'ws://localhost:8765')
+const controls = ref([])
+let reconnectTimer = null
+let zoomTimer = null
 const wsStatus = ref('disconnected')
 const ws = ref(null)
 const cameraStatus = ref({})
 const zoomLevel = ref(null)
 const saveMode = ref(false)
-const streamingStatus = ref({ streaming: false, url: '' })
+const streamingStatus = ref({ streaming: false, url: '', size: '', sizes: [] })
 const streamPort = ref(8080)
 
 // WebSocket Functions
@@ -250,6 +278,8 @@ function connect() {
     setTimeout(() => {
       sendCommand('status')
       sendCommand('stream_status')
+      sendCommand('zoom_level')
+      if (sameOrigin) sendCommand('controls')
     }, 300)
   }
   
@@ -257,6 +287,7 @@ function connect() {
     wsStatus.value = 'disconnected'
     console.error('[WS] Connection terminated')
     ws.value = null
+    reconnectTimer = setTimeout(connect, 3000)
   }
   
   ws.value.onerror = (error) => {
@@ -274,7 +305,9 @@ function connect() {
 }
 
 function disconnect() {
+  clearTimeout(reconnectTimer)
   if (ws.value) {
+    ws.value.onclose = null
     ws.value.close()
     ws.value = null
   }
@@ -312,11 +345,15 @@ function handleResponse(response) {
         console.log('[DATA] Zoom level:', response.data.zoom)
       }
       
+      if (response.data.controls) controls.value = response.data.controls
+
       // Handle streaming status
       if (response.data.streaming !== undefined) {
         streamingStatus.value = {
           streaming: response.data.streaming,
-          url: response.data.url || ''
+          url: response.data.url || '',
+          size: response.data.size || '',
+          sizes: response.data.sizes || []
         }
         console.log('[DATA] Streaming:', response.data.streaming, 'URL:', response.data.url)
       }
@@ -383,6 +420,24 @@ function zoomOut() {
   setTimeout(() => {
     sendCommand('zoom_level')
   }, 100)
+}
+
+// The camera accepts absolute zoom; the slider is throttled to 10 commands/s
+function setZoom(event) {
+  zoomLevel.value = Number(event.target.value)
+  if (zoomTimer) return
+  zoomTimer = setTimeout(() => {
+    zoomTimer = null
+    sendCommand('zoom', { level: zoomLevel.value })
+  }, 100)
+}
+
+function setControl(control, value) {
+  sendCommand('control', { id: control.id, value: Number(value) })
+}
+
+function setSize(event) {
+  sendCommand('stream_start', { size: event.target.value })
 }
 
 function goHome() {

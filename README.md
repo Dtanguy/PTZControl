@@ -17,7 +17,33 @@ npm run dev
 
 The UI connects to `ws://localhost:8765` and provides an intuitive interface for all camera functions.
 
-## Building
+## Linux
+
+`linux/ptzd.py` is the Linux counterpart of `PTZControlWS.exe`: motors, zoom, home, presets,
+image settings, MJPEG video and the web UI on a single port (8765). No kernel driver to build:
+the camera works with the stock `uvcvideo` module.
+
+```bash
+cd web-ui && npm ci && npm run build
+cd ../linux && sudo ./install.sh          # Debian/Ubuntu, installs a systemd service
+sudo cat /etc/ptzd.env                    # access key
+```
+
+Open `http://<host>:8765/?k=<key>` once; the browser then remembers the key. Other clients
+(VLC, Home Assistant...) pass it in the URL:
+
+- `/stream.mjpeg?k=<key>`: live video. The camera only films while someone is watching
+- `/snapshot.jpg?k=<key>`: single image
+- `/ws?k=<key>`: the WebSocket API below, plus `{"command": "zoom", "params": {"level": 100-1000}}`,
+  `controls` / `control` (`id`, `value`) for image settings, and `size` on `stream_start`
+
+A continuous move stops when its client disconnects, or after 10 seconds.
+
+If the camera is plugged into another machine, share it over USB/IP
+([usbipd-win](https://github.com/dorssel/usbipd-win) on Windows: `usbipd bind --busid <id>`) and
+run `sudo ./install.sh <host> <busid>`.
+
+## Building (Windows)
 
 Requires Visual Studio 2022 with C++ Desktop Development workload.
 

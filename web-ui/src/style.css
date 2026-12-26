@@ -727,3 +727,38 @@ button:active:not(:disabled) {
 }
 
 
+
+.slider {
+  width: 100%;
+  margin-top: 12px;
+  accent-color: #00ff00;
+}
+
+.size-input {
+  width: auto;
+}
+
+summary.section-title {
+  cursor: pointer;
+}
+
+.control-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  align-items: center;
+  margin-top: 8px;
+  font-size: 0.75rem;
+}
+
+.control-row .slider {
+  margin-top: 0;
+}
+
+.control-row input[type="checkbox"] {
+  justify-self: start;
+}
+
+.control-row.inactive {
+  opacity: 0.4;
+}

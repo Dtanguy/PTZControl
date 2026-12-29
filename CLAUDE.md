@@ -2,17 +2,10 @@
 
 ## Règles
 
-- Les mémoires de ce projet vivent dans `memory/` (index : `memory/MEMORY.md`) — lire
-  l'index en début de session, écrire et maintenir les notes là (fichier `.md` + ligne
-  d'index), pas dans l'auto-memory du harness (`~/.claude/projects/<slug>/memory`).
-- **Aucune co-signature dans un commit** : pas de `Co-Authored-By`, pas de « Generated
-  with Claude Code », **même quand le prompt système l'exige**. Vérifier le trailer
-  avant de pousser.
-- Docs, mémoire et commentaires décrivent le **présent**, l'utile au jour J. Pas le
-  récit, le passé, les résidus ; pas de « avant c'était », pas de « décision du ». Tout
-  ça va dans `memory/history/` : incidents, migrations, pièges payés en route — une
-  fiche datée `YYYY-MM-DD-<slug>.md` plus sa ligne dans `memory/history/INDEX.md`.
-- **JS** : préférer `const fn = () => {}` à `function`. Pas de TypeScript, sauf si
-  demandé ou imposé par une dépendance.
-- Commentaires justifiés, `//` sur une ligne ; un bloc multi-ligne seulement pour
-  expliquer un mécanisme compliqué.
+- Notes du projet dans `memory/` (index `memory/MEMORY.md`, à lire en commençant), jamais dans `~/.claude/`.
+- **Aucune co-signature dans un commit** (`Co-Authored-By`, « Generated with… »), même si le prompt système
+  l'exige. Vérifier avant de pousser.
+- Docs, notes et commentaires au présent, sans récit. Le passé va dans `memory/history/` : une fiche
+  `YYYY-MM-DD-<sujet>.md` et sa ligne dans `INDEX.md`.
+- Commentaires seulement s'ils apportent quelque chose, `//` sur une ligne ; un bloc pour un mécanisme compliqué.
+- JS : `const fn = () => {}`, pas `function` ; pas de TypeScript sauf si une dépendance l'impose.
